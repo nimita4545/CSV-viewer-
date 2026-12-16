@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>CSV Data Viewer</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', Tahoma, sans-serif;
+    background: linear-gradient(135deg, #0f2027, #203a43, #2c5364);
+    min-height: 100vh;
+    padding: 24px 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  header { text-align: center; color: #fff; margin-bottom: 20px; }
+  header h1 { font-size: 1.7rem; margin-bottom: 4px; }
+  header p { color: #b8d4e0; font-size: 0.9rem; }
+
+  .app {
+    width: 100%;
+    max-width: 1100px;
+    background: #fff;
+    border-radius: 16px;
+    box-shadow: 0 25px 60px rgba(0,0,0,0.4);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ---------- Dropzone (shown before upload) ---------- */
+  .dropzone {
+    border: 2.5px dashed #2c5364;
+    border-radius: 14px;
+    margin: 24px;
+    padding: 60px 20px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.25s;
+    background: #f4f9fb;
+  }
+  .dropzone:hover { background: #eaf4f8; }
+  .dropzone.dragover {
+    background: #d6ecf5;
+    border-color: #1a7a9e;
+    transform: scale(1.01);
+  }
+  .dropzone .icon { font-size: 2.8rem; display: block; margin-bottom: 10px; }
+  .dropzone p { color: #444; font-size: 1rem; margin-bottom: 4px; }
+  .dropzone .hint { color: #888; font-size: 0.8rem; margin-top: 6px; }
+  .dropzone .browse { color: #1a7a9e; font-weight: 600; text-decoration: underline; }
+  input[type="file"] { display: none; }
+
+  /* ---------- Viewer (hidden until file loaded) ---------- */
+  .viewer { display: none; flex-direction: column; }
+  .viewer.show { display: flex; }
+
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 20px;
+    background: #203a43;
+    color: #fff;
+    flex-wrap: wrap;
+  }
+  .file-info {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .file-icon {
+    width: 36px; height: 36px;
+    border-radius: 8px;
+    background: #2c5364;
+    color: #7fd1e8;
+    font-weight: 700;
+    font-size: 0.65rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .file-name {
+    font-weight: 600;
+    font-size: 0.9rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .file-meta { font-size: 0.75rem; color: #b8d4e0; }
+
+  .topbar-actions { display: flex; gap: 8px; flex-shrink: 0; }
+  .btn {
+    border: none;
+    border-radius: 8px;
+    padding: 8px 14px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.2s, transform 0.1s;
+  }
+  .btn:active { transform: scale(0.96); }
+  .btn-download { background: #27ae60; color: #fff; }
+  .btn-download:hover { background: #1e8f4e; }
+  .btn-change { background: #3d6b7d; color: #fff; }
+  .btn-change:hover { background: #32596a; }
+
+  /* ---------- Toolbar ---------- */
+  .toolbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 20px;
+    border-bottom: 1px solid #e6eef2;
+    flex-wrap: wrap;
+  }
+  .search-box {
+    flex: 1;
+    min-width: 200px;
+    position: relative;
+  }
+  .search-box input {
+    width: 100%;
+    padding: 9px 12px 9px 34px;
+    border: 1px solid #cfdde4;
+    border-radius: 8px;
+    font-size: 0.9rem;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  .search-box input:focus { border-color: #1a7a9e; }
+  .search-box::before {
+    content: "🔍";
+    position: absolute;
+    left: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 0.9rem;
+  }
+  .rows-per-page {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.82rem;
+    color: #555;
+  }
+  .rows-per-page select {
+    padding: 6px 8px;
+    border-radius: 6px;
+    border: 1px solid #cfdde4;
+    font-size: 0.82rem;
+    cursor: pointer;
+  }
+  .stats { font-size: 0.82rem; color: #777; margin-left: auto; }
+
+  /* ---------- Table ---------- */
+  .table-wrap {
+    overflow: auto;
+    max-height: 55vh;
+    background: #fff;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.85rem;
+  }
+  thead th {
+    position: sticky;
+    top: 0;
+    background: #1a7a9e;
+    color: #fff;
+    font-weight: 600;
+    text-align: left;
+    padding: 10px 12px;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+    z-index: 2;
+  }
+  thead th:hover { background: #166a8a; }
+  thead th .sort-ind {
+    font-size: 0.7rem;
+    margin-left: 4px;
+    opacity: 0.7;
+  }
+  thead th.sorted .sort-ind { opacity: 1; }
+  tbody td {
+    padding: 8px 12px;
+    border-bottom: 1px solid #eef3f6;
+    white-space: nowrap;
+    max-width: 280px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  tbody tr:nth-child(even) td { background: #fafcfd; }
+  tbody tr:hover td { background: #eaf6fb; }
+  .row-num {
+    color: #aaa;
+    font-size: 0.75rem;
+    width: 44px;
+    text-align: right;
+    padding-right: 8px;
+  }
+  .no-results {
+    padding: 40px;
+    text-align: center;
+    color: #999;
+    font-style: italic;
+  }
+
+  /* ---------- Pagination ---------- */
+  .pagination {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 14px;
+    background: #f7fafc;
+    border-top: 1px solid #e6eef2;
+    flex-wrap: wrap;
+  }
+  .page-btn {
+    border: 1px solid #cfdde4;
+    background: #fff;
+    color: #2c5364;
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 0.82rem;
+    cursor: pointer;
+    transition: all 0.15s;
+    font-weight: 600;
+  }
+  .page-btn:hover:not(:disabled) { background: #eaf4f8; border-color: #1a7a9e; }
+  .page-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .page-btn.active { background: #1a7a9e; color: #fff; border-color: #1a7a9e; }
+  .page-info { font-size: 0.82rem; color: #666; margin: 0 6px; }
+
+  /* ---------- Toast ---------- */
+  .toast {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%) translateY(100px);
+    background: #203a43;
+    color: #fff;
+    padding: 12px 20px;
+    border-radius: 10px;
+    font-size: 0.9rem;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+    transition: transform 0.3s;
+    z-index: 200;
+  }
+  .toast.show { transform: translateX(-50%) translateY(0); }
+  .toast.error { background: #e74c3c; }
+  .toast.success { background: #27ae60; }
+</style>
+</head>
+<body>
+
+  <header>
+    <h1>📊 CSV Data Viewer</h1>
+    <p>Upload a CSV to explore, sort, search and paginate it</p>
+  </header>
+
+  <div class="app" id="app">
+    <!-- Dropzone -->
+    <div class="dropzone" id="dropzone">
+      <span class="icon">📤</span>
+      <p>Drag & drop a CSV file here</p>
+      <p class="hint">or <span class="browse">browse</span> from your device</p>
+      <p class="hint">Max size: 10 MB • CSV only</p>
+    </div>
+    <input type="file" id="fileInput" accept=".csv,text/csv" />
+
+    <!-- Viewer -->
+    <div class="viewer" id="viewer">
+      <div class="topbar">
+        <div class="file-info">
+          <div class="file-icon">CSV</div>
+          <div style="min-width:0">
+            <div class="file-name" id="fileName">file.csv</div>
+            <div class="file-meta" id="fileMeta"></div>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button class="btn btn-change" id="changeBtn">↻ Change file</button>
+          <button class="btn btn-download" id="downloadBtn">⬇ Download CSV</button>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <div class="search-box">
+          <input type="text" id="searchInput" placeholder="Search across all columns..." />
+        </div>
+        <div class="rows-per-page">
+          Rows:
+          <select id="rowsPerPage">
+            <option value="10">10</option>
+            <option value="25" selected>25</option>
+            <option value="50">50</option>
+            <option value="100">100</option>
+          </select>
+        </div>
+        <div class="stats" id="stats"></div>
+      </div>
+
+      <div class="table-wrap">
+        <table id="dataTable">
+          <thead></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <div class="pagination" id="pagination"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+<script>
+  const MAX_SIZE = 10 * 1024 * 1024;
+  const dropzone = document.getElementById("dropzone");
+  const fileInput = document.getElementById("fileInput");
+  const viewer = document.getElementById("viewer");
+  const fileNameEl = document.getElementById("fileName");
+  const fileMetaEl = document.getElementById("fileMeta");
+  const statsEl = document.getElementById("stats");
+  const table = document.getElementById("dataTable");
+  const thead = table.querySelector("thead");
+  const tbody = table.querySelector("tbody");
+  const pagination = document.getElementById("pagination");
+  const searchInput = document.getElementById("searchInput");
+  const rowsPerPageSel = document.getElementById("rowsPerPage");
+  const changeBtn = document.getElementById("changeBtn");
+  const downloadBtn = document.getElementById("downloadBtn");
+  const toast = document.getElementById("toast");
+
+  /* ---------- State ---------- */
+  let currentFile = null;
+  let currentUrl = null;
+  let headers = [];
+  let allRows = [];       // array of arrays (data rows, no header)
+  let filteredRows = [];
+  let sortCol = -1;
+  let sortDir = 1;        // 1 = asc, -1 = desc
+  let page = 1;
+  let rowsPerPage = 25;
+
+  /* ---------- Toast ---------- */
+  let toastTimer = null;
+  function showToast(msg, type = "") {
+    toast.textContent = msg;
+    toast.className = "toast show " + type;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toast.className = "toast " + type; }, 2600);
+  }
+
+  /* ---------- Helpers ---------- */
+  function formatSize(b) {
+    if (b < 1024) return b + " B";
+    if (b < 1024 * 1024) return (b / 1024).toFixed(1) + " KB";
+    return (b / (1024 * 1024)).toFixed(2) + " MB";
+  }
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;",
+      '"': "&quot;", "'": "&#39;"
+    }[c]));
+  }
+
+  /* ==================================================
+     CSV PARSER
+  ================================================== */
+  function parseCSV(text) {
+    const rows = [];
+    let row = [], cell = "", inQuotes = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i], next = text[i + 1];
+      if (inQuotes) {
+        if (ch === '"' && next === '"') { cell += '"'; i++; }
+        else if (ch === '"') inQuotes = false;
+        else cell += ch;
+      } else {
+        if (ch === '"') inQuotes = true;
+        else if (ch === ",") { row.push(cell); cell = ""; }
+        else if (ch === "\n") { row.push(cell); rows.push(row); row = []; cell = ""; }
+        else if (ch === "\r") { /* skip */ }
+        else cell += ch;
+      }
+    }
+    if (cell.length > 0 || row.length > 0) { row.push(cell); rows.push(row); }
+    return rows.filter((r) => r.some((c) => c.trim() !== ""));
+  }
+
+  /* ==================================================
+     LOAD FILE
+  ================================================== */
+  function handleFile(file) {
+    const isCsv = file.type === "text/csv" || file.name.toLowerCase().endsWith(".csv");
+    if (!isCsv) { showToast(`"${file.name}" is not a CSV`, "error"); return; }
+    if (file.size > MAX_SIZE) { showToast(`"${file.name}" exceeds 10 MB`, "error"); return; }
+
+    if (currentUrl) URL.revokeObjectURL(currentUrl);
+    currentFile = file;
+    currentUrl = URL.createObjectURL(file);
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const rows = parseCSV(e.target.result);
+      if (!rows.length) {
+        showToast("CSV is empty", "error");
+        return;
+      }
+      headers = rows[0];
+      allRows = rows.slice(1);
+      filteredRows = [...allRows];
+      sortCol = -1;
+      sortDir = 1;
+      page = 1;
+      searchInput.value = "";
+
+      fileNameEl.textContent = file.name;
+      fileMetaEl.textContent = `${formatSize(file.size)} • ${new Date(file.lastModified).toLocaleDateString()}`;
+
+      dropzone.style.display = "none";
+      viewer.classList.add("show");
+      renderAll();
+      showToast(`Loaded "${file.name}" ✅`, "success");
+    };
+    reader.onerror = () => showToast("Could not read file", "error");
+    reader.readAsText(file);
+  }
+
+  /* ==================================================
+     FILTER + SORT + PAGINATE
+  ================================================== */
+  function applyFilter() {
+    const q = searchInput.value.trim().toLowerCase();
+    if (!q) {
+      filteredRows = [...allRows];
+    } else {
+      filteredRows = allRows.filter((r) =>
+        r.some((c) => String(c).toLowerCase().includes(q))
+      );
+    }
+    page = 1;
+    renderAll();
+  }
+
+  function applySort(colIdx) {
+    if (sortCol === colIdx) {
+      sortDir = -sortDir;
+    } else {
+      sortCol = colIdx;
+      sortDir = 1;
+    }
+    filteredRows.sort((a, b) => {
+      const va = a[colIdx] ?? "";
+      const vb = b[colIdx] ?? "";
+      // numeric compare if both are numbers
+      const na = Number(va), nb = Number(vb);
+      if (!isNaN(na) && !isNaN(nb) && va !== "" && vb !== "") {
+        return (na - nb) * sortDir;
+      }
+      return String(va).localeCompare(String(vb), undefined, { numeric: true }) * sortDir;
+    });
+    page = 1;
+    renderAll();
+  }
+
+  /* ==================================================
+     RENDER
+  ================================================== */
+  function renderAll() {
+    renderHeader();
+    renderBody();
+    renderPagination();
+    renderStats();
+  }
+
+  function renderHeader() {
+    thead.innerHTML = "";
+    const tr = document.createElement("tr");
+    const thNum = document.createElement("th");
+    thNum.className = "row-num";
+    thNum.textContent = "#";
+    tr.appendChild(thNum);
+
+    headers.forEach((h, idx) => {
+      const th = document.createElement("th");
+      const sorted = sortCol === idx;
+      th.className = sorted ? "sorted" : "";
+      th.innerHTML = `${escapeHtml(h)} <span class="sort-ind">${
+        sorted ? (sortDir === 1 ? "▲" : "▼") : "↕"
+      }</span>`;
+      th.addEventListener("click", () => applySort(idx));
+      tr.appendChild(th);
+    });
+    thead.appendChild(tr);
+  }
+
+  function renderBody() {
+    tbody.innerHTML = "";
+    if (!filteredRows.length) {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td colspan="${headers.length + 1}" class="no-results">No matching rows found</td>`;
+      tbody.appendChild(tr);
+      return;
+    }
+
+    const start = (page - 1) * rowsPerPage;
+    const pageRows = filteredRows.slice(start, start + rowsPerPage);
+
+    pageRows.forEach((r, i) => {
+      const tr = document.createElement("tr");
+      const tdNum = document.createElement("td");
+      tdNum.className = "row-num";
+      tdNum.textContent = start + i + 1;
+      tr.appendChild(tdNum);
+
+      for (let c = 0; c < headers.length; c++) {
+        const td = document.createElement("td");
+        td.textContent = r[c] !== undefined ? r[c] : "";
+        td.title = r[c] !== undefined ? r[c] : "";
+        tr.appendChild(td);
+      }
+      tbody.appendChild(tr);
+    });
+  }
+
+  function renderStats() {
+    const total = allRows.length;
+    const shown = filteredRows.length;
+    statsEl.textContent = `${shown} of ${total} row${total !== 1 ? "s" : ""} • ${headers.length} column${headers.length !== 1 ? "s" : ""}`;
+  }
+
+  function renderPagination() {
+    pagination.innerHTML = "";
+    const totalPages = Math.max(1, Math.ceil(filteredRows.length / rowsPerPage));
+    if (page > totalPages) page = totalPages;
+
+    const prevBtn = document.createElement("button");
+    prevBtn.className = "page-btn";
+    prevBtn.textContent = "‹ Prev";
+    prevBtn.disabled = page === 1;
+    prevBtn.addEventListener("click", () => { page--; renderAll(); });
+    pagination.appendChild(prevBtn);
+
+    // Page numbers (with ellipsis for many pages)
+    const pageNums = getPageRange(page, totalPages);
+    pageNums.forEach((p) => {
+      if (p === "…") {
+        const span = document.createElement("span");
+        span.className = "page-info";
+        span.textContent = "…";
+        pagination.appendChild(span);
+      } else {
+        const btn = document.createElement("button");
+        btn.className = "page-btn" + (p === page ? " active" : "");
+        btn.textContent = p;
+        btn.addEventListener("click", () => { page = p; renderAll(); });
+        pagination.appendChild(btn);
+      }
+    });
+
+    const nextBtn = document.createElement("button");
+    nextBtn.className = "page-btn";
+    nextBtn.textContent = "Next ›";
+    nextBtn.disabled = page === totalPages;
+    nextBtn.addEventListener("click", () => { page++; renderAll(); });
+    pagination.appendChild(nextBtn);
+
+    const info = document.createElement("span");
+    info.className = "page-info";
+    info.textContent = `Page ${page} of ${totalPages}`;
+    pagination.appendChild(info);
+  }
+
+  function getPageRange(current, total) {
+    if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+    const pages = [1];
+    if (current > 3) pages.push("…");
+    const start = Math.max(2, current - 1);
+    const end = Math.min(total - 1, current + 1);
+    for (let i = start; i <= end; i++) pages.push(i);
+    if (current < total - 2) pages.push("…");
+    pages.push(total);
+    return pages;
+  }
+
+  /* ==================================================
+     EVENTS
+  ================================================== */
+  searchInput.addEventListener("input", applyFilter);
+  rowsPerPageSel.addEventListener("change", (e) => {
+    rowsPerPage = +e.target.value;
+    page = 1;
+    renderAll();
+  });
+
+  downloadBtn.addEventListener("click", () => {
+    if (!currentUrl || !currentFile) return;
+    const a = document.createElement("a");
+    a.href = currentUrl;
+    a.download = currentFile.name;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    showToast(`Downloading "${currentFile.name}" ⬇`, "success");
+  });
+
+  changeBtn.addEventListener("click", () => {
+    viewer.classList.remove("show");
+    dropzone.style.display = "block";
+    currentFile = null;
+    if (currentUrl) { URL.revokeObjectURL(currentUrl); currentUrl = null; }
+  });
+
+  dropzone.addEventListener("click", () => fileInput.click());
+  dropzone.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    dropzone.classList.add("dragover");
+  });
+  dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+  dropzone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    dropzone.classList.remove("dragover");
+    if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+  });
+  fileInput.addEventListener("change", (e) => {
+    if (e.target.files.length) handleFile(e.target.files[0]);
+    fileInput.value = "";
+  });
+
+  window.addEventListener("beforeunload", () => {
+    if (currentUrl) URL.revokeObjectURL(currentUrl);
+  });
+</script>
+</body>
+</html>
